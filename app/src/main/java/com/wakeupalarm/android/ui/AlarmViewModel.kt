@@ -10,6 +10,7 @@ import com.wakeupalarm.android.data.Settings
 import com.wakeupalarm.android.util.AlarmScheduler
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -43,6 +44,12 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(newSettings: Settings) {
         viewModelScope.launch {
             repository.updateSettings(newSettings)
+            val alarms = repository.allAlarms.firstOrNull() ?: emptyList()
+            alarms.forEach { alarm ->
+                if (alarm.isEnabled) {
+                    scheduler.schedule(alarm)
+                }
+            }
         }
     }
 
@@ -73,7 +80,6 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAlarm(alarm: Alarm) {
         viewModelScope.launch {
-            // Reset snooze count when alarm is updated/re-scheduled
             val updated = alarm.copy(currentSnoozeCount = 0)
             repository.updateAlarm(updated)
             if (updated.isEnabled) {
@@ -98,7 +104,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
             
             if (alarm.repeatDays.isNotEmpty()) {
                 repository.updateAlarm(updated)
-                scheduler.schedule(updated) // Schedule next occurrence
+                scheduler.schedule(updated)
             } else {
                 repository.updateAlarm(updated.copy(isEnabled = false))
             }

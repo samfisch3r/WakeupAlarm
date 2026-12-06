@@ -836,25 +836,30 @@ fun calculateNextAlarmInfo(alarms: List<Alarm>, settings: Settings): NextAlarmIn
 
     val now = LocalDateTime.now()
 
-    if (settings.vacationModeEnabled) {
-        val nowMs = Instant.now().toEpochMilli()
-        val start = settings.vacationStartDate ?: 0L
-        val end = (settings.vacationEndDate ?: 0L) + 86_399_999L
-        if (nowMs in start..end) {
-            val nonRepeating = enabledAlarms.filter { it.repeatDays.isEmpty() }
-            if (nonRepeating.isEmpty()) return null
-        }
-    }
-
-    val upcomingTimes = enabledAlarms.map { alarm ->
+    val upcomingTimes = enabledAlarms.mapNotNull { alarm ->
         var target = LocalDateTime.of(now.toLocalDate(), LocalTime.of(alarm.hour, alarm.minute))
         if (target.isBefore(now) || target.isEqual(now)) {
             target = target.plusDays(1)
         }
+
         if (alarm.repeatDays.isNotEmpty()) {
-            while (!alarm.repeatDays.contains(target.dayOfWeek.value)) {
-                target = target.plusDays(1)
+            target = findNextRepeatDay(target, alarm.repeatDays)
+
+            if (settings.vacationModeEnabled) {
+                val startMs = settings.vacationStartDate ?: 0L
+                val endMs = (settings.vacationEndDate ?: 0L) + 86_399_999L
+                var alarmMs = target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+                while (alarmMs in startMs..endMs) {
+                    target = findNextRepeatDay(target.plusDays(1), alarm.repeatDays)
+                    alarmMs = target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }
             }
+        } else if (settings.vacationModeEnabled) {
+            val startMs = settings.vacationStartDate ?: 0L
+            val endMs = (settings.vacationEndDate ?: 0L) + 86_399_999L
+            val alarmMs = target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            if (alarmMs in startMs..endMs) return@mapNotNull null
         }
         target
     }
@@ -872,10 +877,11 @@ fun calculateNextAlarmInfo(alarms: List<Alarm>, settings: Settings): NextAlarmIn
     val dayText = when {
         nextTarget.toLocalDate() == now.toLocalDate() -> "Today"
         nextTarget.toLocalDate() == now.toLocalDate().plusDays(1) -> "Tomorrow"
-        else -> nextTarget.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+        else -> nextTarget.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + ", " + nextTarget.format(DateTimeFormatter.ofPattern("MMM dd"))
     }
 
     val remainingText = when {
+        hours >= 24 -> "${hours / 24} days"
         hours > 0 && mins > 0 -> "$hours hr $mins min"
         hours > 0 -> "$hours hr"
         mins > 0 -> "$mins min"
@@ -886,6 +892,14 @@ fun calculateNextAlarmInfo(alarms: List<Alarm>, settings: Settings): NextAlarmIn
         displayString = "$dayText at $timeFormatted (in $remainingText)",
         targetDateTime = nextTarget
     )
+}
+
+private fun findNextRepeatDay(startTime: LocalDateTime, repeatDays: Set<Int>): LocalDateTime {
+    var current = startTime
+    while (!repeatDays.contains(current.dayOfWeek.value)) {
+        current = current.plusDays(1)
+    }
+    return current
 }
 
 fun getFileNameFromUri(context: Context, uriString: String?): String? {

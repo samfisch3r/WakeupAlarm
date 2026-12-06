@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import com.wakeupalarm.android.MainActivity
 import com.wakeupalarm.android.data.Alarm
+import com.wakeupalarm.android.data.AlarmDatabase
+import com.wakeupalarm.android.data.Settings
 import com.wakeupalarm.android.receiver.AlarmReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.runBlocking
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -54,6 +59,11 @@ class AlarmScheduler(private val context: Context) {
     }
 
     private fun calculateNextTime(alarm: Alarm): Long {
+        val db = AlarmDatabase.getInstance(context)
+        val settings = runBlocking(Dispatchers.IO) {
+            db.alarmDao().getSettings().firstOrNull() ?: Settings()
+        }
+
         val now = LocalDateTime.now()
         var alarmTime = LocalDateTime.of(now.toLocalDate(), LocalTime.of(alarm.hour, alarm.minute))
 
@@ -62,8 +72,18 @@ class AlarmScheduler(private val context: Context) {
         }
 
         if (alarm.repeatDays.isNotEmpty()) {
-            val nextRepeat = findNextRepeatDay(alarmTime, alarm.repeatDays)
-            alarmTime = nextRepeat
+            alarmTime = findNextRepeatDay(alarmTime, alarm.repeatDays)
+
+            if (settings.vacationModeEnabled) {
+                val startMs = settings.vacationStartDate ?: 0L
+                val endMs = (settings.vacationEndDate ?: 0L) + 86_399_999L
+                var alarmMs = alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+                while (alarmMs in startMs..endMs) {
+                    alarmTime = findNextRepeatDay(alarmTime.plusDays(1), alarm.repeatDays)
+                    alarmMs = alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }
+            }
         }
         
         return alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
