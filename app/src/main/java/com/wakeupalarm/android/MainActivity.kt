@@ -12,9 +12,17 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -31,14 +39,19 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("BatteryLife")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
         setContent {
             WakeupAlarmTheme {
                 val viewModel: AlarmViewModel = viewModel()
-                val alarms by viewModel.allAlarms.collectAsState()
-                val settings by viewModel.settings.collectAsState()
-                
-                var showBatteryDialog by remember { mutableStateOf(false) }
-                var showAlarmPermissionDialog by remember { mutableStateOf(false) }
+                val alarms by viewModel.allAlarms.collectAsStateWithLifecycle()
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+                var showBatteryDialog by rememberSaveable { mutableStateOf(value = false) }
+                var batteryPromptDismissed by rememberSaveable { mutableStateOf(value = false) }
+                var showAlarmPermissionDialog by rememberSaveable { mutableStateOf(value = false) }
+                var alarmPermissionDismissed by rememberSaveable { mutableStateOf(value = false) }
+                var pickedMusicUri by rememberSaveable { mutableStateOf<String?>(null) }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
@@ -46,107 +59,138 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(lifecycleState) {
                     if (lifecycleState == Lifecycle.State.RESUMED) {
                         val pm = getSystemService(PowerManager::class.java)
-                        showBatteryDialog = (pm != null) && (!pm.isIgnoringBatteryOptimizations(packageName))
+                        showBatteryDialog = !batteryPromptDismissed &&
+                            (pm != null) &&
+                            (!pm.isIgnoringBatteryOptimizations(packageName))
 
                         val alarmManager = getSystemService(AlarmManager::class.java)
-                        showAlarmPermissionDialog = (alarmManager != null) && (!alarmManager.canScheduleExactAlarms())
+                        showAlarmPermissionDialog = !alarmPermissionDismissed &&
+                            (alarmManager != null) &&
+                            (!alarmManager.canScheduleExactAlarms())
                     }
                 }
 
                 if (showBatteryDialog) {
                     AlertDialog(
-                        onDismissRequest = { showBatteryDialog = false },
+                        onDismissRequest = {
+                            showBatteryDialog = false
+                            batteryPromptDismissed = true
+                        },
                         title = { Text(stringResource(R.string.dialog_battery_title)) },
                         text = { Text(stringResource(R.string.dialog_battery_message)) },
                         confirmButton = {
-                            Button(onClick = {
-                                showBatteryDialog = false
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                        "package:$packageName".toUri()
-                                    )
-                                    startActivity(intent)
-                                } catch (_: Exception) {
-                                    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                    startActivity(intent)
-                                }
-                            }) {
+                            Button(
+                                onClick = {
+                                    showBatteryDialog = false
+                                    try {
+                                        val intent = Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            "package:$packageName".toUri(),
+                                        )
+                                        startActivity(intent)
+                                    } catch (_: Exception) {
+                                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        startActivity(intent)
+                                    }
+                                },
+                            ) {
                                 Text(stringResource(R.string.action_go_to_settings))
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showBatteryDialog = false }) {
+                            TextButton(
+                                onClick = {
+                                    showBatteryDialog = false
+                                    batteryPromptDismissed = true
+                                },
+                            ) {
                                 Text(stringResource(R.string.action_later))
                             }
-                        }
+                        },
                     )
                 }
 
                 if (showAlarmPermissionDialog) {
                     AlertDialog(
-                        onDismissRequest = { showAlarmPermissionDialog = false },
+                        onDismissRequest = {
+                            showAlarmPermissionDialog = false
+                            alarmPermissionDismissed = true
+                        },
                         title = { Text(stringResource(R.string.dialog_alarm_permission_title)) },
                         text = { Text(stringResource(R.string.dialog_alarm_permission_message)) },
                         confirmButton = {
-                            Button(onClick = {
-                                showAlarmPermissionDialog = false
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:$packageName".toUri())
-                                startActivity(intent)
-                            }) {
+                            Button(
+                                onClick = {
+                                    showAlarmPermissionDialog = false
+                                    val intent = Intent(
+                                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                        "package:$packageName".toUri(),
+                                    )
+                                    startActivity(intent)
+                                },
+                            ) {
                                 Text(stringResource(R.string.action_grant_permission))
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showAlarmPermissionDialog = false }) {
+                            TextButton(
+                                onClick = {
+                                    showAlarmPermissionDialog = false
+                                    alarmPermissionDismissed = true
+                                },
+                            ) {
                                 Text(stringResource(R.string.action_later))
                             }
-                        }
+                        },
                     )
                 }
 
                 val permissionLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.RequestPermission()
+                    ActivityResultContracts.RequestPermission(),
                 ) { }
-                
+
                 LaunchedEffect(Unit) {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    if (
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
                         permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
-                
-                var musicPickedCallback by remember { mutableStateOf<((Uri) -> Unit)?>(null) }
 
                 val musicPickerLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocument()
+                    contract = ActivityResultContracts.OpenDocument(),
                 ) { uri: Uri? ->
                     uri?.let { selectedUri ->
                         try {
                             contentResolver.takePersistableUriPermission(
                                 selectedUri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
                             )
                         } catch (e: Exception) {
                             e.printStackTrace()
                         }
-                        musicPickedCallback?.invoke(selectedUri)
+                        pickedMusicUri = selectedUri.toString()
                     }
                 }
 
                 AlarmListScreen(
                     alarms = alarms,
                     settings = settings,
+                    pickedMusicUri = pickedMusicUri,
+                    onConsumePickedMusic = { pickedMusicUri = null },
                     onAddAlarm = {
                         viewModel.addAlarm(Alarm(hour = 8, minute = 0))
                     },
                     onToggleAlarm = { viewModel.toggleAlarm(it) },
                     onDeleteAlarm = { viewModel.deleteAlarm(it) },
                     onUpdateAlarm = { viewModel.updateAlarm(it) },
-                    onPickMusic = { callback ->
-                        musicPickedCallback = callback
+                    onPickMusic = {
                         musicPickerLauncher.launch(arrayOf("audio/*", "application/ogg"))
                     },
-                    onUpdateSettings = { viewModel.updateSettings(it) }
+                    onUpdateSettings = { viewModel.updateSettings(it) },
                 )
             }
         }

@@ -6,22 +6,14 @@
     <string name="action_settings">Settings</string>
     <string name="action_add_alarm">Add Alarm</string>
     <string name="action_delete">Delete</string>
+    <string name="label_next_scheduled_alarm">Next Scheduled Alarm</string>
+    <string name="empty_alarms_title">No Alarms Set</string>
+    <string name="empty_alarms_subtitle">Tap + below to create a new alarm</string>
+
+    <!-- UI Strings - EditAlarmDialog -->
     <string name="dialog_edit_alarm">Edit Alarm</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
-    <string name="dialog_global_settings">Global Settings</string>
-    <string name="label_snooze">Snooze: </string>
-    <string name="label_snooze_mins">%1$d mins</string>
-    <string name="label_max_snoozes">Max Snoozes: </string>
-    <string name="label_gradual_increase">Gradual Increase: </string>
-    <string name="label_gradual_increase_secs">%1$d secs</string>
-    <string name="action_pick_sound">Pick Alarm Sound</string>
-    <string name="action_change_sound">Change Alarm Sound</string>
-    <string name="label_sound_selected">Sound selected</string>
-    <string name="label_vacation_mode">Vacation Mode</string>
-    <string name="label_start_date">Start Date</string>
-    <string name="label_end_date">End Date</string>
-    <string name="action_ok">OK</string>
     <string name="label_repeat_on">Repeat on:</string>
     <string name="day_mon_short">Mo</string>
     <string name="day_tue_short">Tu</string>
@@ -31,12 +23,47 @@
     <string name="day_sat_short">Sa</string>
     <string name="day_sun_short">Su</string>
 
+    <!-- UI Strings - SettingsDialog -->
+    <string name="dialog_global_settings">Global Settings</string>
+    <string name="label_start_volume">Start Volume</string>
+    <string name="label_target_volume">Target Volume</string>
+    <string name="label_volume_percent">%1$d%%</string>
+    <string name="label_vibrate_on_alarm">Vibrate on Alarm</string>
+    <string name="label_snooze">Snooze: </string>
+    <string name="label_snooze_mins">%1$d mins</string>
+    <string name="label_max_snoozes">Max Snoozes: </string>
+    <string name="label_gradual_increase">Gradual Increase: </string>
+    <string name="label_gradual_increase_secs">%1$d secs</string>
+    <string name="action_pick_sound">Pick Alarm Sound</string>
+    <string name="action_change_sound">Change Alarm Sound</string>
+    <string name="label_selected_sound">Selected: %1$s</string>
+    <string name="label_custom_audio">Custom Audio</string>
+    <string name="action_preview_sound">Preview Sound</string>
+    <string name="action_stop_preview">Stop Preview</string>
+    <string name="action_reset_sound">Reset Sound</string>
+    <string name="label_vacation_mode">Vacation Mode</string>
+    <string name="label_start_date">Start Date</string>
+    <string name="label_end_date">End Date</string>
+    <string name="action_ok">OK</string>
+
     <!-- UI Strings - AlarmScreen -->
     <string name="btn_snooze">SNOOZE</string>
     <string name="label_no_more_snoozes">NO MORE SNOOZES</string>
     <string name="label_snooze_count">Snoozed %1$d / %2$d times</string>
     <string name="label_tap_to_snooze">Tap anywhere to sleep more</string>
+    <string name="label_next_alarm_prefix">Next alarm: %1$s</string>
     <string name="btn_dismiss">DISMISS</string>
+
+    <!-- Next Alarm Formatting -->
+    <string name="day_today">Today</string>
+    <string name="day_tomorrow">Tomorrow</string>
+    <string name="remaining_days">%1$d days</string>
+    <string name="remaining_day_single">1 day</string>
+    <string name="remaining_hours_mins">%1$d hr %2$d min</string>
+    <string name="remaining_hours">%1$d hr</string>
+    <string name="remaining_mins">%1$d min</string>
+    <string name="remaining_less_than_min">&lt; 1 min</string>
+    <string name="next_alarm_format">%1$s at %2$s (in %3$s)</string>
 
     <!-- Repeat Text -->
     <string name="repeat_once">Once</string>
@@ -63,6 +90,7 @@
 
     <!-- Notification Strings -->
     <string name="notification_channel_name">Alarm</string>
+    <string name="notification_channel_description">Alarm notifications</string>
     <string name="notification_title">Alarm</string>
     <string name="notification_text">Alarm is ringing!</string>
 </resources>

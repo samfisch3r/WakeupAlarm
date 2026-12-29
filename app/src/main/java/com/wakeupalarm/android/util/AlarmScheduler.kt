@@ -9,26 +9,41 @@ import com.wakeupalarm.android.data.Alarm
 import com.wakeupalarm.android.data.AlarmDatabase
 import com.wakeupalarm.android.data.Settings
 import com.wakeupalarm.android.receiver.AlarmReceiver
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.runBlocking
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 
 class AlarmScheduler(private val context: Context) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
-    fun schedule(alarm: Alarm, timeInMillis: Long? = null) {
+    suspend fun schedule(alarm: Alarm, timeInMillis: Long? = null) {
+        val settings = if (timeInMillis == null) {
+            val db = AlarmDatabase.getInstance(context)
+            db.alarmDao().getSettings().firstOrNull() ?: Settings()
+        } else {
+            Settings()
+        }
+        schedule(alarm, settings, timeInMillis)
+    }
+
+    fun schedule(alarm: Alarm, settings: Settings, timeInMillis: Long? = null) {
+        val scheduledTime = timeInMillis ?: run {
+            val nextTime = AlarmTimeCalculator.calculateNextTriggerTime(alarm, settings)
+            if (nextTime == null) {
+                cancel(alarm)
+                return
+            }
+            nextTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+
         val intent = Intent(context, AlarmReceiver::class.java).apply {
-            action = "com.wakeupalarm.android.ALARM_TRIGGER_${alarm.id}"
-            putExtra("ALARM_ID", alarm.id)
+            action = alarmTriggerAction(alarm.id)
+            putExtra(EXTRA_ALARM_ID, alarm.id)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             alarm.id,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
         val showIntent = Intent(context, MainActivity::class.java)
@@ -36,10 +51,8 @@ class AlarmScheduler(private val context: Context) {
             context,
             alarm.id,
             showIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-
-        val scheduledTime = timeInMillis ?: calculateNextTime(alarm)
 
         try {
             val clockInfo = AlarmManager.AlarmClockInfo(scheduledTime, showPendingIntent)
@@ -50,7 +63,7 @@ class AlarmScheduler(private val context: Context) {
                 alarmManager?.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     scheduledTime,
-                    pendingIntent
+                    pendingIntent,
                 )
             } catch (ex: Exception) {
                 ex.printStackTrace()
@@ -58,59 +71,31 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    private fun calculateNextTime(alarm: Alarm): Long {
-        val db = AlarmDatabase.getInstance(context)
-        val settings = runBlocking(Dispatchers.IO) {
-            db.alarmDao().getSettings().firstOrNull() ?: Settings()
-        }
-
-        val now = LocalDateTime.now()
-        var alarmTime = LocalDateTime.of(now.toLocalDate(), LocalTime.of(alarm.hour, alarm.minute))
-
-        if (alarmTime.isBefore(now) || alarmTime.isEqual(now)) {
-            alarmTime = alarmTime.plusDays(1)
-        }
-
-        if (alarm.repeatDays.isNotEmpty()) {
-            alarmTime = findNextRepeatDay(alarmTime, alarm.repeatDays)
-
-            if (settings.vacationModeEnabled) {
-                val startMs = settings.vacationStartDate ?: 0L
-                val endMs = (settings.vacationEndDate ?: 0L) + 86_399_999L
-                var alarmMs = alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-                while (alarmMs in startMs..endMs) {
-                    alarmTime = findNextRepeatDay(alarmTime.plusDays(1), alarm.repeatDays)
-                    alarmMs = alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                }
-            }
-        }
-        
-        return alarmTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
-
-    private fun findNextRepeatDay(startTime: LocalDateTime, repeatDays: Set<Int>): LocalDateTime {
-        var current = startTime
-        // repeatDays: 1=Mon, ..., 7=Sun (matching java.time.DayOfWeek)
-        while (!repeatDays.contains(current.dayOfWeek.value)) {
-            current = current.plusDays(1)
-        }
-        return current
-    }
-
     fun cancel(alarm: Alarm) {
+        cancel(alarm.id)
+    }
+
+    fun cancel(alarmId: Int) {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
-            action = "com.wakeupalarm.android.ALARM_TRIGGER_${alarm.id}"
-            putExtra("ALARM_ID", alarm.id)
+            action = alarmTriggerAction(alarmId)
+            putExtra(EXTRA_ALARM_ID, alarmId)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            alarm.id,
+            alarmId,
             intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
         if (pendingIntent != null) {
             alarmManager?.cancel(pendingIntent)
+            pendingIntent.cancel()
         }
+    }
+
+    companion object {
+        const val EXTRA_ALARM_ID = "ALARM_ID"
+
+        fun alarmTriggerAction(alarmId: Int): String =
+            "com.wakeupalarm.android.ALARM_TRIGGER_$alarmId"
     }
 }

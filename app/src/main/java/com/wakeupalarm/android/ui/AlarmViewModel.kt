@@ -1,12 +1,14 @@
 package com.wakeupalarm.android.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wakeupalarm.android.data.Alarm
 import com.wakeupalarm.android.data.AlarmDatabase
 import com.wakeupalarm.android.data.AlarmRepository
 import com.wakeupalarm.android.data.Settings
+import com.wakeupalarm.android.service.AlarmService
 import com.wakeupalarm.android.util.AlarmScheduler
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,8 +16,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Duration
-import java.time.Instant
 
 class AlarmViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: AlarmRepository
@@ -29,14 +29,14 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         allAlarms = repository.allAlarms.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
+            initialValue = emptyList(),
         )
         settings = repository.settings
             .map { it ?: Settings() }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
-                initialValue = Settings()
+                initialValue = Settings(),
             )
         scheduler = AlarmScheduler(application)
     }
@@ -47,7 +47,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
             val alarms = repository.allAlarms.firstOrNull() ?: emptyList()
             alarms.forEach { alarm ->
                 if (alarm.isEnabled) {
-                    scheduler.schedule(alarm)
+                    scheduler.schedule(alarm, newSettings)
                 }
             }
         }
@@ -67,13 +67,14 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
             val isEnabling = !alarm.isEnabled
             val updated = alarm.copy(
                 isEnabled = isEnabling,
-                currentSnoozeCount = if (isEnabling) 0 else alarm.currentSnoozeCount
+                currentSnoozeCount = 0,
             )
             repository.updateAlarm(updated)
             if (updated.isEnabled) {
                 scheduler.schedule(updated)
             } else {
                 scheduler.cancel(updated)
+                stopServiceIfRinging(alarm.id)
             }
         }
     }
@@ -86,6 +87,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                 scheduler.schedule(updated)
             } else {
                 scheduler.cancel(updated)
+                stopServiceIfRinging(alarm.id)
             }
         }
     }
@@ -94,34 +96,14 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteAlarm(alarm)
             scheduler.cancel(alarm)
+            stopServiceIfRinging(alarm.id)
         }
     }
 
-    fun dismiss(alarmId: Int) {
-        viewModelScope.launch {
-            val alarm = repository.getAlarmById(alarmId) ?: return@launch
-            val updated = alarm.copy(currentSnoozeCount = 0)
-            
-            if (alarm.repeatDays.isNotEmpty()) {
-                repository.updateAlarm(updated)
-                scheduler.schedule(updated)
-            } else {
-                repository.updateAlarm(updated.copy(isEnabled = false))
-            }
-        }
-    }
-
-    fun snooze(alarmId: Int) {
-        viewModelScope.launch {
-            val alarm = repository.getAlarmById(alarmId) ?: return@launch
-            val currentSettings = settings.value
-            if (alarm.currentSnoozeCount < currentSettings.defaultMaxSnoozes) {
-                val updated = alarm.copy(currentSnoozeCount = alarm.currentSnoozeCount + 1)
-                repository.updateAlarm(updated)
-                
-                val snoozeTime = (Instant.now() + Duration.ofMinutes(currentSettings.defaultSnoozeMinutes.toLong())).toEpochMilli()
-                scheduler.schedule(updated, snoozeTime)
-            }
+    private fun stopServiceIfRinging(alarmId: Int) {
+        if (AlarmService.activeAlarmId.value == alarmId) {
+            val app = getApplication<Application>()
+            app.stopService(Intent(app, AlarmService::class.java))
         }
     }
 }
